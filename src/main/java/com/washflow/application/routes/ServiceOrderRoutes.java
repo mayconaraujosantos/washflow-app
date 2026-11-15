@@ -32,9 +32,10 @@ public final class ServiceOrderRoutes {
   /** Called from inside {@code config.routes.apiBuilder(...)} in Application. */
   public static void register(Jdbi jdbi, AppConfig appConfig) {
     registerSchedule(jdbi, appConfig);
-    registerCheckIn(jdbi);
+    registerCheckIn(jdbi, appConfig);
+    registerAssignWasher(jdbi);
     registerStart(jdbi);
-    registerComplete(jdbi);
+    registerComplete(jdbi, appConfig);
     registerFinalize(jdbi);
     registerGetById(jdbi);
     registerListByCustomer(jdbi);
@@ -73,12 +74,35 @@ public final class ServiceOrderRoutes {
         @OpenApiResponse(status = "200", content = @OpenApiContent(from = ServiceOrder.class)),
         @OpenApiResponse(status = "400", description = "Malformed service order id"),
         @OpenApiResponse(status = "404", description = "Service order not found"),
-        @OpenApiResponse(status = "409", description = "Service order not in AGENDADO status")
+        @OpenApiResponse(
+            status = "409",
+            description =
+                "Not in AGENDADO status, booked for another day (SERVICE_ORDER_NOT_FOR_TODAY)"
+                    + " or the lava-jato is closed now (YARD_CLOSED)")
       })
-  private static void registerCheckIn(Jdbi jdbi) {
+  private static void registerCheckIn(Jdbi jdbi, AppConfig appConfig) {
     patch(
         BY_ID_PATH + "/check-in",
-        JavalinRouteAdapter.adapt(ServiceOrderModule.checkInServiceOrderController(jdbi)));
+        JavalinRouteAdapter.adapt(
+            ServiceOrderModule.checkInServiceOrderController(jdbi, appConfig)));
+  }
+
+  @OpenApi(
+      path = BY_ID_PATH + "/washer",
+      methods = HttpMethod.PATCH,
+      summary = "Reserve the car for a washer, or give it back to the shared queue (manager)",
+      tags = {"Service Orders"},
+      pathParams = @OpenApiParam(name = "id", type = String.class, required = true),
+      responses = {
+        @OpenApiResponse(status = "200", content = @OpenApiContent(from = ServiceOrder.class)),
+        @OpenApiResponse(status = "400", description = "Not an active washer of this lava-jato"),
+        @OpenApiResponse(status = "404", description = "Service order not found"),
+        @OpenApiResponse(status = "409", description = "The wash already started")
+      })
+  private static void registerAssignWasher(Jdbi jdbi) {
+    patch(
+        BY_ID_PATH + "/washer",
+        JavalinRouteAdapter.adapt(ServiceOrderModule.assignWasherController(jdbi)));
   }
 
   @OpenApi(
@@ -115,10 +139,11 @@ public final class ServiceOrderRoutes {
         @OpenApiResponse(status = "404", description = "Service order not found"),
         @OpenApiResponse(status = "409", description = "Service order not in EM_LAVAGEM status")
       })
-  private static void registerComplete(Jdbi jdbi) {
+  private static void registerComplete(Jdbi jdbi, AppConfig appConfig) {
     patch(
         BY_ID_PATH + "/complete",
-        JavalinRouteAdapter.adapt(ServiceOrderModule.completeServiceOrderController(jdbi)));
+        JavalinRouteAdapter.adapt(
+            ServiceOrderModule.completeServiceOrderController(jdbi, appConfig)));
   }
 
   @OpenApi(

@@ -51,10 +51,10 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help install dev dev-backend dev-frontend build run start test test-backup lint format generate-auth-secret seed-test-users load-seed load-test \
-	coverage sonar stop ip clean db-up db-down db-logs e2e e2e-ci hooks \
+	coverage sonar stop ip lan-expose lan-unexpose clean db-up db-down db-logs e2e e2e-ci hooks \
 	cluster-up cluster-down cluster-status image-local docker-build docker-info \
 	argocd-install argocd-password \
-	argocd-port-forward argo-install argo-port-forward argo-ui-service ci deploy-dev deploy-prod
+	argocd-port-forward evolution-port-forward argo-install argo-port-forward argo-ui-service ci deploy-dev deploy-prod
 
 help:
 	@echo "Washflow - local commands"
@@ -100,8 +100,10 @@ help:
 	@echo "  make ci                  Run the CI pipeline (test/lint/build) as an Argo Workflow (PUSH_IMAGE=true deploys)."
 	@echo "  make deploy-prod         Test and deploy 'main' to Render via an Argo Workflow (REVISION=, SKIP_CHECKS=true)."
 	@echo "  make argocd-password     Print the Argo CD admin password."
+	@echo "  make lan-expose          Windows: let phones on the Wi-Fi open http://<PC-IP>:$(BACKEND_PORT)."
 	@echo "  make argocd-port-forward Argo CD UI at http://localhost:8081 (if argocd.local isn't mapped)."
 	@echo "  make argo-port-forward   Open the Argo Workflows UI at https://localhost:2746."
+	@echo "  make evolution-port-forward Evolution manager (WhatsApp QR) at http://localhost:8082/manager."
 
 install:
 	cd web && bun install
@@ -182,6 +184,15 @@ ip:
 	@bun scripts/lan-ip.mjs
 	@echo "On your phone (same Wi-Fi as this PC): http://<one-of-the-ips-above>:$(BACKEND_PORT)"
 
+## Windows + Podman (WSL2): the podman machine sits behind NAT, so the phone can't
+## reach :$(BACKEND_PORT). Forwards the port from the LAN to the machine and opens
+## the firewall (asks for admin). Run again after a reboot - the WSL IP changes.
+lan-expose:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/win-expose-lan.ps1 -Ports $(BACKEND_PORT)
+
+lan-unexpose:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/win-expose-lan.ps1 -Ports $(BACKEND_PORT) -Remove
+
 clean:
 	$(GRADLE) clean --console=plain
 	rm -rf web/dist
@@ -234,8 +245,11 @@ hooks:
 
 ## End-to-end journey (web/e2e, Playwright): two lava-jatos set up from
 ## scratch, managers, washers (PIN and badge QR) and customers (app and
-## ticket), each on its own phone. Runs against a throwaway pod on :7100
-## (scripts/e2e-env.sh) - never the dev app on :7000 or its database.
+## ticket), each on its own phone, and a customer who schedules through the
+## lava-jato's WhatsApp (fake Evolution API in the pod). Runs against a
+## throwaway pod on :7100 (scripts/e2e-env.sh) - never the dev app on :7000 or
+## its database. On Windows it reaches the pod on the Podman VM's IP. First
+## time on a machine: `cd web && bunx playwright install chromium`.
 ## `make e2e` shows the browser, slowed down; videos per person end up in
 ## web/test-results/people and the report opens with `cd web && bun run e2e:report`.
 e2e:
@@ -345,6 +359,10 @@ argocd-password:
 argocd-port-forward:
 	@echo "Argo CD UI: http://localhost:8081  (user: admin, password: make argocd-password)"
 	kubectl -n argocd port-forward svc/argocd-server 8081:80
+
+evolution-port-forward:
+	@echo "Evolution manager: http://localhost:8082/manager (API key: EVOLUTION_API_KEY in the washflow secret)"
+	kubectl -n washflow-dev port-forward svc/washflow-evolution 8082:8080
 
 argo-port-forward:
 	@echo "Argo Workflows UI: https://localhost:2746"
