@@ -51,7 +51,7 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help install dev dev-backend dev-frontend build run start test test-backup lint format generate-auth-secret seed-test-users load-seed load-test \
-	coverage sonar stop ip clean db-up db-down db-logs e2e e2e-ci hooks \
+	coverage sonar stop ip lan-expose lan-unexpose clean db-up db-down db-logs e2e e2e-ci hooks \
 	cluster-up cluster-down cluster-status image-local docker-build docker-info \
 	argocd-install argocd-password \
 	argocd-port-forward evolution-port-forward argo-install argo-port-forward argo-ui-service ci deploy-dev deploy-prod
@@ -100,6 +100,7 @@ help:
 	@echo "  make ci                  Run the CI pipeline (test/lint/build) as an Argo Workflow (PUSH_IMAGE=true deploys)."
 	@echo "  make deploy-prod         Test and deploy 'main' to Render via an Argo Workflow (REVISION=, SKIP_CHECKS=true)."
 	@echo "  make argocd-password     Print the Argo CD admin password."
+	@echo "  make lan-expose          Windows: let phones on the Wi-Fi open http://<PC-IP>:$(BACKEND_PORT)."
 	@echo "  make argocd-port-forward Argo CD UI at http://localhost:8081 (if argocd.local isn't mapped)."
 	@echo "  make argo-port-forward   Open the Argo Workflows UI at https://localhost:2746."
 	@echo "  make evolution-port-forward Evolution manager (WhatsApp QR) at http://localhost:8082/manager."
@@ -182,6 +183,15 @@ endif
 ip:
 	@bun scripts/lan-ip.mjs
 	@echo "On your phone (same Wi-Fi as this PC): http://<one-of-the-ips-above>:$(BACKEND_PORT)"
+
+## Windows + Podman (WSL2): the podman machine sits behind NAT, so the phone can't
+## reach :$(BACKEND_PORT). Forwards the port from the LAN to the machine and opens
+## the firewall (asks for admin). Run again after a reboot - the WSL IP changes.
+lan-expose:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/win-expose-lan.ps1 -Ports $(BACKEND_PORT)
+
+lan-unexpose:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/win-expose-lan.ps1 -Ports $(BACKEND_PORT) -Remove
 
 clean:
 	$(GRADLE) clean --console=plain

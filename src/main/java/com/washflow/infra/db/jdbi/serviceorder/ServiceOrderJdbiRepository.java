@@ -1,6 +1,7 @@
 package com.washflow.infra.db.jdbi.serviceorder;
 
 import com.washflow.data.protocols.db.serviceorder.AssignWasherRepository;
+import com.washflow.data.protocols.db.serviceorder.CancelNoShowsRepository;
 import com.washflow.data.protocols.db.serviceorder.CancelServiceOrderRepository;
 import com.washflow.data.protocols.db.serviceorder.CreateServiceOrderRepository;
 import com.washflow.data.protocols.db.serviceorder.FinalizeServiceOrderRepository;
@@ -39,6 +40,7 @@ public class ServiceOrderJdbiRepository
         PauseServiceOrderRepository,
         ResumeServiceOrderRepository,
         CancelServiceOrderRepository,
+        CancelNoShowsRepository,
         RefundServiceOrderRepository,
         AssignWasherRepository {
 
@@ -89,6 +91,23 @@ public class ServiceOrderJdbiRepository
           descricao_cancelamento = :description
       WHERE id = :id AND status IN ('AGENDADO', 'AGUARDANDO_PATIO')
         AND estabelecimento_id = :tenant
+      """;
+
+  // Every lava-jato at once (the job runs outside a request, so there is no tenant): the day of the
+  // appointment, in Manaus, plus that lava-jato's closing hour. Nobody cancelled it by hand, so
+  // cancelado_por stays NULL.
+  private static final String CANCEL_NO_SHOWS_SQL =
+      """
+      UPDATE atendimentos a
+      SET status = 'CANCELADO', atualizado_em = :now, cancelado_em = :now,
+          motivo_cancelamento = 'NO_SHOW',
+          descricao_cancelamento = 'Cancelado automaticamente: o carro não chegou até o fechamento'
+      FROM estabelecimentos e
+      WHERE e.id = a.estabelecimento_id
+        AND a.status = 'AGENDADO'
+        AND CAST(a.data_agendamento AT TIME ZONE 'America/Manaus' AS DATE)
+              + make_interval(hours => e.hora_fechamento)
+            <= CAST(:now AS TIMESTAMP WITH TIME ZONE) AT TIME ZONE 'America/Manaus'
       """;
 
   private static final String REFUND_UPDATE_SQL =
@@ -391,6 +410,12 @@ public class ServiceOrderJdbiRepository
                     .bind("id", orderId)
                     .execute())
         == 1;
+  }
+
+  @Override
+  public int cancelNoShows(Instant now) {
+    return jdbi.withHandle(
+        handle -> handle.createUpdate(CANCEL_NO_SHOWS_SQL).bind("now", now).execute());
   }
 
   @Override

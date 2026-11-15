@@ -7,7 +7,9 @@ import com.washflow.application.adapters.SpaFallbackHandler;
 import com.washflow.application.adapters.StaticCachePolicy;
 import com.washflow.application.audit.AuditTrail;
 import com.washflow.application.idempotency.IdempotencyGuard;
+import com.washflow.application.jobs.NoShowJob;
 import com.washflow.application.jobs.ScheduleReminderJob;
+import com.washflow.application.modules.ServiceOrderModule;
 import com.washflow.application.modules.WhatsappModule;
 import com.washflow.application.observability.RequestTracing;
 import com.washflow.application.routes.AccessRoutes;
@@ -159,6 +161,8 @@ public class Application {
             });
 
     app.start(appConfig.port());
+
+    NoShowJob.start(ServiceOrderModule.cancelNoShows(jdbi));
 
     SendScheduleReminders reminders = WhatsappModule.scheduleReminders(jdbi, appConfig);
     if (reminders != null) {

@@ -2,6 +2,7 @@ package com.washflow.application.modules;
 
 import com.washflow.application.AppConfig;
 import com.washflow.data.usecases.serviceorder.DbAssignWasher;
+import com.washflow.data.usecases.serviceorder.DbCancelNoShows;
 import com.washflow.data.usecases.serviceorder.DbCancelServiceOrder;
 import com.washflow.data.usecases.serviceorder.DbCheckInServiceOrder;
 import com.washflow.data.usecases.serviceorder.DbCompleteServiceOrder;
@@ -17,6 +18,7 @@ import com.washflow.data.usecases.serviceorder.DbSaveServiceOrderChecklist;
 import com.washflow.data.usecases.serviceorder.DbSaveServiceOrderPhoto;
 import com.washflow.data.usecases.serviceorder.DbStartServiceOrder;
 import com.washflow.domain.usecases.serviceorder.AssignWasher;
+import com.washflow.domain.usecases.serviceorder.CancelNoShows;
 import com.washflow.domain.usecases.serviceorder.CancelServiceOrder;
 import com.washflow.domain.usecases.serviceorder.CheckInServiceOrder;
 import com.washflow.domain.usecases.serviceorder.CompleteServiceOrder;
@@ -56,6 +58,7 @@ import com.washflow.presentation.protocols.Controller;
 import com.washflow.validation.protocols.Validation;
 import com.washflow.validation.validators.RequiredFieldValidation;
 import com.washflow.validation.validators.ValidationComposite;
+import java.time.Clock;
 import java.util.List;
 import org.jdbi.v3.core.Jdbi;
 
@@ -63,6 +66,11 @@ import org.jdbi.v3.core.Jdbi;
 public final class ServiceOrderModule {
 
   private ServiceOrderModule() {}
+
+  /** End-of-day sweep of appointments whose car never arrived (started by {@code NoShowJob}). */
+  public static CancelNoShows cancelNoShows(Jdbi jdbi) {
+    return new DbCancelNoShows(new ServiceOrderJdbiRepository(jdbi), Clock.systemUTC());
+  }
 
   public static CancelServiceOrder cancelServiceOrder(Jdbi jdbi) {
     ServiceOrderJdbiRepository repository = new ServiceOrderJdbiRepository(jdbi);
@@ -74,10 +82,14 @@ public final class ServiceOrderModule {
    * ServiceOrderJdbiRepository(...)} call here - {@code DbCheckInServiceOrder} depends on the
    * {@code data.protocols.db} interfaces, not on this concrete class.
    */
-  public static CheckInServiceOrder checkInServiceOrder(Jdbi jdbi) {
+  public static CheckInServiceOrder checkInServiceOrder(Jdbi jdbi, AppConfig appConfig) {
     ServiceOrderJdbiRepository serviceOrderRepository = new ServiceOrderJdbiRepository(jdbi);
     return new DbCheckInServiceOrder(
-        serviceOrderRepository, serviceOrderRepository, assignWasher(jdbi));
+        serviceOrderRepository,
+        serviceOrderRepository,
+        assignWasher(jdbi),
+        EstablishmentHours.supplier(jdbi, appConfig),
+        Clock.systemUTC());
   }
 
   /** The manager reserves a car for a washer, or gives it back to the shared queue. */
@@ -186,8 +198,8 @@ public final class ServiceOrderModule {
     return new CancelServiceOrderController(cancelServiceOrder(jdbi));
   }
 
-  public static Controller checkInServiceOrderController(Jdbi jdbi) {
-    return new CheckInServiceOrderController(checkInServiceOrder(jdbi));
+  public static Controller checkInServiceOrderController(Jdbi jdbi, AppConfig appConfig) {
+    return new CheckInServiceOrderController(checkInServiceOrder(jdbi, appConfig));
   }
 
   /** The customer also gets a WhatsApp notice when the server has WhatsApp (WhatsappModule). */

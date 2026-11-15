@@ -32,7 +32,7 @@ public final class ServiceOrderRoutes {
   /** Called from inside {@code config.routes.apiBuilder(...)} in Application. */
   public static void register(Jdbi jdbi, AppConfig appConfig) {
     registerSchedule(jdbi, appConfig);
-    registerCheckIn(jdbi);
+    registerCheckIn(jdbi, appConfig);
     registerAssignWasher(jdbi);
     registerStart(jdbi);
     registerComplete(jdbi, appConfig);
@@ -74,12 +74,17 @@ public final class ServiceOrderRoutes {
         @OpenApiResponse(status = "200", content = @OpenApiContent(from = ServiceOrder.class)),
         @OpenApiResponse(status = "400", description = "Malformed service order id"),
         @OpenApiResponse(status = "404", description = "Service order not found"),
-        @OpenApiResponse(status = "409", description = "Service order not in AGENDADO status")
+        @OpenApiResponse(
+            status = "409",
+            description =
+                "Not in AGENDADO status, booked for another day (SERVICE_ORDER_NOT_FOR_TODAY)"
+                    + " or the lava-jato is closed now (YARD_CLOSED)")
       })
-  private static void registerCheckIn(Jdbi jdbi) {
+  private static void registerCheckIn(Jdbi jdbi, AppConfig appConfig) {
     patch(
         BY_ID_PATH + "/check-in",
-        JavalinRouteAdapter.adapt(ServiceOrderModule.checkInServiceOrderController(jdbi)));
+        JavalinRouteAdapter.adapt(
+            ServiceOrderModule.checkInServiceOrderController(jdbi, appConfig)));
   }
 
   @OpenApi(
